@@ -1,0 +1,96 @@
+name: kb-agent-poc
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: kb_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./data/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        # Set to "true" to bake sentence-transformers + torch into the image,
+        # required only for EMBEDDING_PROVIDER=local. Adds ~2GB.
+        INSTALL_LOCAL_EMBEDDINGS: "false"
+    container_name: kb_backend
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./data/documents:/app/data/documents
+      - ./config:/app/config
+      - hf_cache:/app/.cache
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health/live').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    container_name: kb_frontend
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "${FRONTEND_PORT:-8501}:8501"
+
+  # On-demand ingestion worker.
+  #   docker compose --profile ingest run --rm ingest
+  ingest:
+    build:
+      context: ./backend
+      args:
+        INSTALL_LOCAL_EMBEDDINGS: "false"
+    container_name: kb_ingest
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./data/documents:/app/data/documents
+      - ./config:/app/config
+      - hf_cache:/app/.cache
+    entrypoint: ["python", "-m", "ingestion.run"]
+    profiles: ["ingest"]
+
+  # Fully offline mode (no API key needed).
+  #   docker compose --profile offline up -d ollama
+  #   docker compose exec ollama ollama pull llama3.1
+  #   then set LLM_PROVIDER=ollama, LLM_MODEL=ollama/llama3.1 in .env
+  ollama:
+    image: ollama/ollama
+    container_name: kb_ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "11434:11434"
+    profiles: ["offline"]
+
+volumes:
+  pgdata:
+  ollama_models:
+  hf_cache:

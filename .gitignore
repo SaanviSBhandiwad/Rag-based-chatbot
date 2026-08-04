@@ -1,0 +1,21 @@
+# Secrets
+.env
+
+# Ingested source documents (company data — never commit)
+data/documents/**
+!data/documents/**/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Local model cache
+.cache/
+hf_cache/
+
+# OS
+.DS_Store
+Thumbs.db

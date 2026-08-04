@@ -1,0 +1,4 @@
+# Only needed when EMBEDDING_PROVIDER=local (offline embeddings, no API cost).
+# Pulls in torch — adds roughly 2GB to the image. Enable via the compose build arg
+# INSTALL_LOCAL_EMBEDDINGS=true.
+sentence-transformers>=3.0,<6.0
